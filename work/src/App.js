@@ -18,7 +18,7 @@ const aiTools = [
   { title: "Writing assistant", description: "Draft, rewrite, and polish your words.", prompt: "Help me write something great", icon: "Aa" },
   { title: "Idea generator", description: "Find a fresh angle for your next big idea.", prompt: "Give me some fresh ideas", icon: "✳" },
   { title: "Learning coach", description: "Break down a topic and learn at your pace.", prompt: "Help me learn something new", icon: "↗" },
-  { title: "Trip planner", description: "Build a trip plan around your interests.", prompt: "Help me plan a perfect weekend", icon: "⌖" },
+  { title: "Trip planner", description: "Build a trip plan around your interests.",     prompt: "Help me plan a perfect weekend", icon: "⌖" },
 ];
 
 const initialProjects = [
@@ -76,7 +76,10 @@ function SparkleMark({ className = "" }) {
 }
 
 function App() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => (
+    typeof window === "undefined" ||
+    (typeof window.matchMedia === "function" && window.matchMedia("(min-width: 769px)").matches)
+  ));
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState([]);
   const [isSending, setIsSending] = useState(false);
@@ -121,6 +124,37 @@ function App() {
   const mutedRef = useRef(false);
   const isSpeakingRef = useRef(false);
   const isLandingScreen = activeSection === "Chats" && messages.length === 0;
+  const isMobileViewport = (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 768px)").matches
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return undefined;
+    }
+
+    const desktopBreakpoint = window.matchMedia("(min-width: 769px)");
+    const syncSidebarWithViewport = (event) => setSidebarOpen(event.matches);
+
+    if (desktopBreakpoint.addEventListener) {
+      desktopBreakpoint.addEventListener("change", syncSidebarWithViewport);
+      return () => desktopBreakpoint.removeEventListener("change", syncSidebarWithViewport);
+    }
+
+    desktopBreakpoint.addListener(syncSidebarWithViewport);
+    return () => desktopBreakpoint.removeListener(syncSidebarWithViewport);
+  }, []);
+
+  const closeSidebarOnMobile = () => {
+    if (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 768px)").matches
+    ) {
+      setSidebarOpen(false);
+    }
+  };
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -255,7 +289,7 @@ function App() {
     setActiveSection("Chats");
     setMessages([]);
     setPrompt("");
-    setSidebarOpen(false);
+    closeSidebarOnMobile();
   };
 
   const startListening = () => {
@@ -486,7 +520,7 @@ function App() {
     setActiveChat(title);
     setActiveSection("Chats");
     setMessages([]);
-    setSidebarOpen(false);
+    closeSidebarOnMobile();
   };
 
   const openProject = (project) => {
@@ -499,13 +533,13 @@ function App() {
     setMessages(conversationMessages);
     setPrompt("");
     setActiveSection("Chats");
-    setSidebarOpen(false);
+    closeSidebarOnMobile();
     requestAssistantResponse(conversationMessages, requestId);
   };
 
   const selectSection = (section) => {
     setActiveSection(section);
-    setSidebarOpen(false);
+    closeSidebarOnMobile();
   };
 
   const openPlanDialog = (plan) => {
@@ -830,7 +864,9 @@ function App() {
   }
 
   return (
-    <div className={`app-shell${isLandingScreen ? " app-shell-landing" : ""}`}>
+    <div
+      className={`app-shell${isLandingScreen ? " app-shell-landing" : ""}${sidebarOpen ? " sidebar-is-open" : " sidebar-is-closed"}`}
+    >
       {installPrompt && (
         <button className="android-install-banner" type="button" onClick={installApp}>
           <span className="android-install-icon">a</span>
@@ -839,7 +875,7 @@ function App() {
         </button>
       )}
 
-      {sidebarOpen && (
+      {sidebarOpen && isMobileViewport && (
         <button
           type="button"
           className="sidebar-backdrop"
@@ -848,11 +884,23 @@ function App() {
         />
       )}
 
-      <aside className={`sidebar${sidebarOpen ? " open" : ""}`}>
+      <aside id="app-sidebar" className={`sidebar ${sidebarOpen ? "open" : "closed"}`}>
         <div className="sidebar-top">
-          <div className="brand">
-            <SparkleMark />
-            <span className="brand-name">auraAI</span>
+          <div className="sidebar-brand-row">
+            <div className="brand">
+              <SparkleMark />
+              <span className="brand-name">auraAI</span>
+            </div>
+            <button
+              type="button"
+              className="sidebar-close-button"
+              aria-label="Close navigation menu"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
           </div>
           <button
             type="button"
@@ -904,11 +952,12 @@ function App() {
 
       <div className="main-column">
         <Topbar
-          activeSection={activeSection}
-          activeChat={activeChat}
-          currentPlan={currentPlan}
+          title={activeSection === "Chats" ? activeChat : activeSection}
+          userName={user.name}
+          logoutError={logoutError}
+          onLogout={handleLogout}
+          sidebarOpen={sidebarOpen}
           onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
-          onOpenCalling={() => selectSection("Calling")}
         />
 
         {subscriptionSuccess && (

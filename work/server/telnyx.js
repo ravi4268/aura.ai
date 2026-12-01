@@ -4,7 +4,7 @@ function normalizeE164Number(value) {
   if (typeof value !== "string") return null;
   const number = value.replace(/[\s().-]/g, "");
   return /^\+[1-9]\d{7,14}$/.test(number) ? number : null;
-}
+} 
 
 async function createTelnyxCall(to, { env = process.env, fetchImpl = globalThis.fetch } = {}) {
   const apiKey = typeof env.TELNYX_API_KEY === "string" ? env.TELNYX_API_KEY.trim() : "";

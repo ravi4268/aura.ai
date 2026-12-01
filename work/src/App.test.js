@@ -81,6 +81,25 @@ test("shows the named login screen and signs in to the responsive AI landing scr
   );
 });
 
+test("the sidebar can be opened and closed from the topbar", async () => {
+  render(<App />);
+  await signIn();
+
+  const sidebar = screen.getByRole("complementary");
+  expect(sidebar).toHaveClass("closed");
+
+  fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  expect(sidebar).toHaveClass("open");
+
+  const closeButton = screen.getByRole("button", { name: "Close sidebar" });
+  expect(closeButton).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(closeButton);
+  expect(sidebar).toHaveClass("closed");
+
+  fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  expect(sidebar).toHaveClass("open");
+});
+
 test("the browser voice call captures audio without native speech recognition and stops capture on mute/end", async () => {
   const originalMediaRecorder = window.MediaRecorder;
   const originalAudioContext = window.AudioContext;

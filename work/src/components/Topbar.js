@@ -1,13 +1,22 @@
 import React from "react";
 
-function Topbar({ onMenuClick, onLogout, logoutError, title, userName }) {
+function Topbar({
+  onToggleSidebar,
+  onLogout,
+  logoutError,
+  sidebarOpen,
+  title,
+  userName,
+}) {
   return (
     <header className="topbar">
       <button
         className="icon-button mobile-menu-button"
         type="button"
-        aria-label="Open sidebar"
-        onClick={onMenuClick}
+        aria-label={sidebarOpen ? "Close sidebar" : "Open sidebar"}
+        aria-expanded={sidebarOpen}
+        aria-controls="app-sidebar"
+        onClick={onToggleSidebar}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 6h16M4 12h16M4 18h16" />
@@ -34,7 +43,7 @@ function Topbar({ onMenuClick, onLogout, logoutError, title, userName }) {
           <span>Log out</span>
         </button>
         <button className="avatar avatar-small" type="button" aria-label={`${userName} profile`}>
-          S
+          {userName.charAt(0).toUpperCase()}
         </button>
       </div>
       {logoutError && <p className="topbar-logout-error" role="alert">{logoutError}</p>}
