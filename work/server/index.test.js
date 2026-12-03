@@ -346,6 +346,36 @@ test("phone calling reports Telnyx connection, caller, or assistant configuratio
   assert.equal(contactedTelnyx, false);
 });
 
+test("phone calling reports ECONNRESET clearly without retrying a possibly accepted call", async () => {
+  let telnyxRequestCount = 0;
+  const resetError = new TypeError("fetch failed");
+  resetError.cause = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+  const baseUrl = await startServer({
+    telnyxEnv: {
+      TELNYX_API_KEY: "test-api-key",
+      TELNYX_CONNECTION_ID: "connection-test",
+      TELNYX_AI_ASSISTANT_ID: "assistant-test",
+      TELNYX_FROM_NUMBER: "+15005550006",
+    },
+    fetchImpl: async () => {
+      telnyxRequestCount += 1;
+      throw resetError;
+    },
+  });
+  const cookie = await signIn(baseUrl);
+  const response = await fetch(`${baseUrl}/api/call/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ to: "+919876543210" }),
+  });
+  const data = await response.json();
+
+  assert.equal(response.status, 502);
+  assert.match(data.error, /ECONNRESET/);
+  assert.match(data.error, /check Telnyx Mission Control call logs/i);
+  assert.equal(telnyxRequestCount, 1);
+});
+
 test("Vercel call handler starts the configured Telnyx AI Assistant", async () => {
   const previousPassword = process.env.SANIDHYA_PASSWORD;
   const previousApiKey = process.env.TELNYX_API_KEY;

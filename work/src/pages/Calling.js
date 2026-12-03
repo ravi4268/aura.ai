@@ -141,7 +141,7 @@ function Calling() {
       return `Aaj ${today} hai.`;
     }
     // Math calculation check (e.g., "25 + 45" or "12 * 8")
-    const mathMatch = q.match(/(\d+)\s*([\+\-\*\/])\s*(\d+)/);
+    const mathMatch = q.match(/(\d+)\s*([-+*/])\s*(\d+)/);
     if (mathMatch) {
       const a = parseFloat(mathMatch[1]);
       const op = mathMatch[2];

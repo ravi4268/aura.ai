@@ -4,7 +4,16 @@ function normalizeE164Number(value) {
   if (typeof value !== "string") return null;
   const number = value.replace(/[\s().-]/g, "");
   return /^\+[1-9]\d{7,14}$/.test(number) ? number : null;
-} 
+}
+
+function getNetworkErrorCode(error) {
+  let currentError = error;
+  for (let depth = 0; depth < 5 && currentError; depth += 1) {
+    if (typeof currentError.code === "string") return currentError.code;
+    currentError = currentError.cause;
+  }
+  return "";
+}
 
 async function createTelnyxCall(to, { env = process.env, fetchImpl = globalThis.fetch } = {}) {
   const apiKey = typeof env.TELNYX_API_KEY === "string" ? env.TELNYX_API_KEY.trim() : "";
@@ -57,9 +66,14 @@ async function createTelnyxCall(to, { env = process.env, fetchImpl = globalThis.
       }),
       signal: AbortSignal.timeout(30000),
     });
-  } catch {
-    throw Object.assign(new Error("Could not reach Telnyx. Check the server connection and try again."), {
+  } catch (error) {
+    const networkErrorCode = getNetworkErrorCode(error);
+    const message = networkErrorCode === "ECONNRESET"
+      ? "The connection to Telnyx was reset (ECONNRESET). The call may still have been accepted. Check Telnyx Mission Control call logs before trying again to avoid a duplicate call. If no call appears, check the server's outbound HTTPS connection and retry."
+      : "Could not reach Telnyx. Check the server's outbound HTTPS connection and try again.";
+    throw Object.assign(new Error(message), {
       statusCode: 502,
+      networkErrorCode: networkErrorCode || undefined,
     });
   }
 

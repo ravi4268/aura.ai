@@ -100,6 +100,136 @@ test("the sidebar can be opened and closed from the topbar", async () => {
   expect(sidebar).toHaveClass("open");
 });
 
+test("the Calling screen sends questions to AI and starts a phone call", async () => {
+  render(<App />);
+  await signIn();
+
+  fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Calling" }));
+
+  fireEvent.change(screen.getByRole("textbox", { name: "Ask Aura.ai" }), {
+    target: { value: "What is the capital of India?" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+  expect(await screen.findByText("Hello! How can I help?")).toBeInTheDocument();
+  expect(global.fetch).toHaveBeenCalledWith(
+    "/api/chat",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        messages: [{ role: "user", content: "What is the capital of India?" }],
+      }),
+    }),
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: /call aura\.ai/i }));
+  expect(await screen.findByText(/call started to \+919876543210/i)).toBeInTheDocument();
+  expect(global.fetch).toHaveBeenCalledWith(
+    "/api/call/start",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ to: "+919216393256" }),
+    }),
+  );
+});
+
+test("AI tools are available from the dashboard and start a focused AI chat", async () => {
+  render(<App />);
+  await signIn();
+
+  fireEvent.click(screen.getByRole("button", { name: "AI Tools" }));
+  expect(screen.getByRole("heading", { name: "AI Tools" })).toBeInTheDocument();
+  expect(screen.getByText("ready to use")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /Writing assistant/ }));
+
+  expect(await screen.findByText("Hello! How can I help?")).toBeInTheDocument();
+  expect(global.fetch).toHaveBeenCalledWith(
+    "/api/chat",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        messages: [{ role: "user", content: "Help me write something great" }],
+      }),
+    }),
+  );
+});
+
+test("projects open ready without an AI request and chat with project context on submit", async () => {
+  render(<App />);
+  await signIn();
+
+  fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+  expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+  expect(screen.getByText("3 projects")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", {
+    name: "Open project Weekend getaway planner",
+  }));
+
+  expect(screen.getByText(/your project is ready/i)).toBeInTheDocument();
+  expect(screen.getByText(/help me plan a perfect weekend/i)).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: /message ai/i })).toHaveAttribute(
+    "placeholder",
+    "Ask AI about this project...",
+  );
+  expect(global.fetch.mock.calls.filter(([url]) => url === "/api/chat")).toHaveLength(0);
+
+  fireEvent.change(screen.getByRole("textbox", { name: /message ai/i }), {
+    target: { value: "Make a two-day itinerary" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+
+  expect(await screen.findByText("Hello! How can I help?")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Weekend getaway planner" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Projects" })).toHaveClass("active");
+  expect(global.fetch).toHaveBeenCalledWith(
+    "/api/chat",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        messages: [{
+          role: "user",
+          content: "Project: Weekend getaway planner\nA little inspiration for your next escape.\n\nMake a two-day itinerary",
+        }],
+      }),
+    }),
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: /all projects/i }));
+  expect(screen.getByText("3 projects")).toBeInTheDocument();
+});
+
+test("project AI errors can be retried without leaving the project", async () => {
+  render(<App />);
+  await signIn();
+  fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open project Weekend getaway planner" }));
+
+  global.fetch
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      json: () => Promise.resolve({ error: "AI is not configured. Add GEMINI_API_KEY to the server environment." }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ reply: "Here is a two-day plan." }),
+    });
+
+  fireEvent.change(screen.getByRole("textbox", { name: /message ai/i }), {
+    target: { value: "Plan the weekend" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/add gemini_api_key/i);
+
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Here is a two-day plan.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Weekend getaway planner" })).toBeInTheDocument();
+});
+
 test("the browser voice call captures audio without native speech recognition and stops capture on mute/end", async () => {
   const originalMediaRecorder = window.MediaRecorder;
   const originalAudioContext = window.AudioContext;
@@ -511,4 +641,92 @@ test("rejects an OTP that does not match the generated demo code", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Continue with Basic" }));
 
   expect(screen.getByRole("alert")).toHaveTextContent(/otp does not match/i);
+});
+
+test("Clients page manages client totals and requests private-by-default AI insights", async () => {
+  render(<App />);
+  await signIn();
+
+  fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clients" }));
+  expect(screen.getByRole("heading", { name: "Clients" })).toBeInTheDocument();
+  expect(screen.getByTestId("client-total")).toHaveTextContent("0");
+
+  fireEvent.click(screen.getByRole("button", { name: /add client/i }));
+  fireEvent.change(screen.getByPlaceholderText("e.g. Alex Morgan"), {
+    target: { value: "Alex Morgan" },
+  });
+  fireEvent.change(screen.getByPlaceholderText("alex@example.com"), {
+    target: { value: "alex@example.com" },
+  });
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "Prospect" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save client" }));
+  expect(screen.getByTestId("client-total")).toHaveTextContent("1");
+
+  fireEvent.click(screen.getByRole("button", { name: "Get AI insights" }));
+  expect(await screen.findByText("Hello! How can I help?")).toBeInTheDocument();
+  const chatCall = global.fetch.mock.calls.find(([url]) => url === "/api/chat");
+  expect(chatCall).toBeDefined();
+  const requestedContent = JSON.parse(chatCall[1].body).messages[0].content;
+  expect(requestedContent).toContain("Total clients: 1");
+  expect(requestedContent).toContain("Prospects: 1");
+  expect(requestedContent).not.toContain("Alex Morgan");
+  expect(requestedContent).not.toContain("alex@example.com");
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove Alex Morgan" }));
+  expect(screen.getByTestId("client-total")).toHaveTextContent("0");
+});
+
+test("Clients page starts a Telnyx AI call to a saved client phone number", async () => {
+  render(<App />);
+  await signIn();
+
+  fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clients" }));
+  fireEvent.click(screen.getByRole("button", { name: /add client/i }));
+  fireEvent.change(screen.getByPlaceholderText("e.g. Alex Morgan"), {
+    target: { value: "Alex Morgan" },
+  });
+  fireEvent.change(screen.getByPlaceholderText("+91 98765 43210"), {
+    target: { value: "+91 (98765) 43210" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save client" }));
+  fireEvent.click(screen.getByRole("button", { name: "Call Alex Morgan with Aura.ai" }));
+
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Aura.ai call to Alex Morgan started at +919876543210.",
+  );
+  expect(global.fetch).toHaveBeenCalledWith(
+    "/api/call/start",
+    expect.objectContaining({
+      method: "POST",
+      credentials: "same-origin",
+      body: JSON.stringify({ to: "+919876543210" }),
+    }),
+  );
+});
+
+test("Clients header Call with AI button immediately calls the user's number", async () => {
+  render(<App />);
+  await signIn();
+
+  fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clients" }));
+  fireEvent.click(screen.getByRole("button", {
+    name: "Call with AI to my number +91 92163 93256",
+  }));
+
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Aura.ai call to your number started at +919216393256.",
+  );
+  expect(global.fetch).toHaveBeenCalledWith(
+    "/api/call/start",
+    expect.objectContaining({
+      method: "POST",
+      credentials: "same-origin",
+      body: JSON.stringify({ to: "+919216393256" }),
+    }),
+  );
 });

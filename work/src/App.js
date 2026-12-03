@@ -3,6 +3,7 @@ import "./App.css";
 import Login from "./components/Login";
 import Topbar from "./components/Topbar";
 import Calling from "./pages/Calling";
+import Clients from "./pages/Clients";
 
 const recentChats = [
   "Ideas for a weekend trip",
@@ -22,9 +23,9 @@ const aiTools = [
 ];
 
 const initialProjects = [
-  { title: "Weekend getaway planner", description: "A little inspiration for your next escape.", prompt: "Help me plan a perfect weekend" },
-  { title: "Brand launch ideas", description: "Campaign starters and creative directions.", prompt: "Give me fresh ideas for a small brand launch" },
-  { title: "Learning roadmap", description: "A simple plan for learning something new.", prompt: "Help me create a learning roadmap" },
+  { title: "Weekend getaway planner", description: "A little inspiration for your next escape.", prompt: "Help me plan a perfect weekend", category: "Travel", icon: "↗" },
+  { title: "Brand launch ideas", description: "Campaign starters and creative directions.", prompt: "Give me fresh ideas for a small brand launch", category: "Creative", icon: "✳" },
+  { title: "Learning roadmap", description: "A simple plan for learning something new.", prompt: "Help me create a learning roadmap", category: "Learning", icon: "Aa" },
 ];
 
 const plans = [
@@ -92,6 +93,7 @@ function App() {
   const [installPrompt, setInstallPrompt] = useState(null);
   const [activeChat, setActiveChat] = useState("New chat");
   const [activeSection, setActiveSection] = useState("Chats");
+  const [selectedProject, setSelectedProject] = useState(null);
   const [currentPlan, setCurrentPlan] = useState("Free");
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -100,6 +102,7 @@ function App() {
   const [subscriptionError, setSubscriptionError] = useState("");
   const [subscriptionSuccess, setSubscriptionSuccess] = useState("");
   const [projects, setProjects] = useState(initialProjects);
+  const [clients, setClients] = useState([]);
   const [user, setUser] = useState(null);
   const [authStatus, setAuthStatus] = useState("checking");
   const [authError, setAuthError] = useState("");
@@ -269,6 +272,7 @@ function App() {
       }
       setUser(null);
       setMessages([]);
+      setClients([]);
       endLiveCall();
       setActiveChat("New chat");
       setActiveSection("Chats");
@@ -468,11 +472,21 @@ function App() {
     setIsSending(true);
 
     try {
+      const requestMessages = selectedProject && conversationMessages.length > 0
+        ? conversationMessages.map((message, index) => (
+          index === 0 && message.role === "user"
+            ? {
+              ...message,
+              content: `Project: ${selectedProject.title}\n${selectedProject.description}\n\n${message.content}`,
+            }
+            : message
+        ))
+        : conversationMessages;
       const response = await fetch("/api/chat", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: conversationMessages.slice(-MAX_CHAT_CONTEXT_MESSAGES) }),
+        body: JSON.stringify({ messages: requestMessages.slice(-MAX_CHAT_CONTEXT_MESSAGES) }),
       });
       let data;
       try {
@@ -528,8 +542,10 @@ function App() {
     chatRequestId.current = requestId;
     setIsSending(false);
     setChatError("");
+    setSelectedProject(null);
     setActiveChat(project.title);
     const conversationMessages = [{ role: "user", content: project.prompt }];
+    messagesRef.current = conversationMessages;
     setMessages(conversationMessages);
     setPrompt("");
     setActiveSection("Chats");
@@ -537,9 +553,72 @@ function App() {
     requestAssistantResponse(conversationMessages, requestId);
   };
 
+  const openProjectWorkspace = (project) => {
+    chatRequestId.current += 1;
+    setIsSending(false);
+    setChatError("");
+    setSelectedProject(project);
+    setActiveChat(project.title);
+    messagesRef.current = [];
+    setMessages([]);
+    setPrompt("");
+  };
+
+  const returnToProjects = () => {
+    chatRequestId.current += 1;
+    setIsSending(false);
+    setChatError("");
+    setPrompt("");
+    messagesRef.current = [];
+    setMessages([]);
+    setSelectedProject(null);
+  };
+
+  const retryProjectResponse = () => {
+    const conversationMessages = messagesRef.current;
+    if (!selectedProject || !conversationMessages.length || isSendingRef.current) return;
+    const requestId = chatRequestId.current + 1;
+    chatRequestId.current = requestId;
+    requestAssistantResponse(conversationMessages, requestId);
+  };
+
   const selectSection = (section) => {
     setActiveSection(section);
+    setSelectedProject(null);
     closeSidebarOnMobile();
+  };
+
+  const addClient = (client) => {
+    const id = `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    setClients((currentClients) => [...currentClients, { ...client, id }]);
+  };
+
+  const removeClient = (clientId) => {
+    setClients((currentClients) =>
+      currentClients.filter((client) => client.id !== clientId)
+    );
+  };
+
+  const startClientPhoneCall = async (phone) => {
+    const response = await fetch("/api/call/start", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ to: phone }),
+    });
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error("The phone calling service returned an invalid response.");
+    }
+    if (!response.ok) {
+      throw new Error(data.error || "Could not start the AI call. Please try again.");
+    }
+    if (typeof data.callId !== "string" || !data.callId) {
+      throw new Error("The phone calling service did not confirm the call.");
+    }
+    return data;
   };
 
   const openPlanDialog = (plan) => {
@@ -812,8 +891,15 @@ function App() {
       </label>
       <textarea
         id={isConversation ? "conversation-prompt" : "prompt-input"}
-        placeholder={isConversation ? "Ask a follow-up..." : "Ask me anything..."}
+        placeholder={
+          isConversation && selectedProject
+            ? "Ask AI about this project..."
+            : isConversation
+              ? "Ask a follow-up..."
+              : "Ask me anything..."
+        }
         value={prompt}
+        maxLength={isConversation && selectedProject ? 3800 : 4000}
         onChange={(event) => setPrompt(event.target.value)}
         onKeyDown={handlePromptKeyDown}
         rows={2}
@@ -912,7 +998,7 @@ function App() {
         </div>
 
         <nav className="sidebar-nav" aria-label="Sections">
-          {["Chats", "Calling", "AI Tools", "Projects", "Subscription"].map((section) => (
+          {["Chats", "Calling", "AI Tools", "Projects", "Clients", "Subscription"].map((section) => (
             <button
               key={section}
               type="button"
@@ -991,21 +1077,35 @@ function App() {
         {activeSection === "Calling" ? (
           <Calling
             phoneNumber={USER_PHONE_NUMBER}
+            messages={messages}
+            isSending={isSending}
+            chatError={chatError}
             onSendPrompt={(text) => sendVoiceMessage(text)}
-            onEndCall={endLiveCall}
+            onStartLiveCall={startLiveCall}
           />
         ) : activeSection === "AI Tools" ? (
-          <section className="panel-view">
-            <h2>AI Tools</h2>
+          <section className="panel-view ai-tools-view">
+            <header className="ai-tools-header">
+              <div>
+                <span className="ai-tools-eyebrow">
+                  <span aria-hidden="true">✦</span> YOUR AI WORKSPACE
+                </span>
+                <h2>AI Tools</h2>
+                <p>Focused helpers to get you from a blank page to your next great idea.</p>
+              </div>
+              <span className="ai-tools-count">
+                <strong>{aiTools.length}</strong> tools <span>ready to use</span>
+              </span>
+            </header>
             <div className="card-grid">
               {aiTools.map((tool) => (
                 <button
                   key={tool.title}
                   type="button"
-                  className="info-card"
+                  className="info-card ai-tool-card"
                   onClick={() => openProject(tool)}
                 >
-                  <span className="card-badge">{tool.icon}</span>
+                  <span className="card-badge" aria-hidden="true">{tool.icon}</span>
                   <strong>{tool.title}</strong>
                   <p>{tool.description}</p>
                 </button>
@@ -1013,29 +1113,113 @@ function App() {
             </div>
           </section>
         ) : activeSection === "Projects" ? (
-          <section className="panel-view">
-            <div className="panel-header">
-              <h2>Projects</h2>
-              {messages.length > 0 && (
-                <button type="button" className="secondary-btn" onClick={saveCurrentProject}>
-                  Save current chat
+          <section className={`panel-view projects-view${selectedProject ? " project-workspace-view" : ""}`}>
+            {selectedProject ? (
+              <>
+                <button
+                  type="button"
+                  className="project-back-button"
+                  onClick={returnToProjects}
+                >
+                  <span aria-hidden="true">←</span> All projects
                 </button>
-              )}
+                <header className="project-workspace-header">
+                  <span className="project-workspace-icon" aria-hidden="true">
+                    {selectedProject.icon || "✦"}
+                  </span>
+                  <span className="project-category">{selectedProject.category || "Saved project"}</span>
+                  <h2>{selectedProject.title}</h2>
+                  <p>{selectedProject.description}</p>
+                </header>
+                <div className="project-workspace">
+                  <div className="project-workspace-intro">
+                    <span className="project-workspace-sparkle" aria-hidden="true">✦</span>
+                    <div>
+                      <strong>Your project is ready</strong>
+                      <p>{selectedProject.prompt} Send a message below to start building it with auraAI. Your conversation stays right here in Projects.</p>
+                    </div>
+                  </div>
+                  <div className="project-conversation">
+                    <div className="project-messages-list" aria-live="polite">
+                      {messages.map((message, index) => (
+                        <div key={`${message.role}-${index}`} className={`message-row ${message.role}`}>
+                          <div className="message-bubble">{message.content}</div>
+                        </div>
+                      ))}
+                      {isSending && (
+                        <div className="message-row assistant">
+                          <div className="message-bubble">Thinking...</div>
+                        </div>
+                      )}
+                      {chatError && (
+                        <div className="project-chat-error" role="alert">
+                          <p>{chatError}</p>
+                          <button type="button" onClick={retryProjectResponse} disabled={isSending}>
+                            Try again
+                          </button>
+                        </div>
+                      )}
+                      <div ref={messagesEndRef} />
+                    </div>
+                    {renderPromptBox(true)}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+            <div className="panel-header">
+              <div className="projects-heading">
+                <span className="projects-eyebrow">YOUR CREATIVE SPACE</span>
+                <h2>Projects</h2>
+                <p>Pick up an idea and let AI help you take it further.</p>
+              </div>
+              <div className="projects-header-actions">
+                <span className="projects-count">{projects.length} {projects.length === 1 ? "project" : "projects"}</span>
+                {messages.length > 0 && (
+                  <button type="button" className="secondary-btn" onClick={saveCurrentProject}>
+                    Save current chat
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="card-grid">
+            <div className="card-grid projects-grid">
               {projects.map((project) => (
                 <button
                   key={project.title}
                   type="button"
-                  className="info-card"
-                  onClick={() => openProject(project)}
+                  className="info-card project-card"
+                  aria-label={`Open project ${project.title}`}
+                  onClick={() => openProjectWorkspace(project)}
                 >
-                  <strong>{project.title}</strong>
-                  <p>{project.description}</p>
+                  <span className="project-card-top">
+                    <span className="project-card-icon" aria-hidden="true">{project.icon || "✦"}</span>
+                    <span className="project-category">{project.category || "Saved project"}</span>
+                    <span className="project-card-arrow" aria-hidden="true">↗</span>
+                  </span>
+                  <span className="project-card-copy">
+                    <strong>{project.title}</strong>
+                    <span>{project.description}</span>
+                  </span>
+                  <span className="project-card-action">
+                    Open project <span aria-hidden="true">→</span>
+                  </span>
                 </button>
               ))}
             </div>
+              </>
+            )}
           </section>
+        ) : activeSection === "Clients" ? (
+          <Clients
+            clients={clients}
+            onAddClient={addClient}
+            onRemoveClient={removeClient}
+            onCallClient={startClientPhoneCall}
+            messages={messages}
+            isSending={isSending}
+            chatError={chatError}
+            onAskAI={(text) => sendVoiceMessage(text)}
+          />
         ) : activeSection === "Subscription" ? (
           <section className="panel-view">
             <h2>Subscription Plans</h2>
